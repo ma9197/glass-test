@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=600, height=600, initial-scale=1.0, user-scalable=no">
+  <meta name="mrbd-web-app-capable" content="yes">
+  <title>Glass test</title>
+  <style>
+    html, body { margin: 0; width: 600px; height: 600px; background: #000; color: #fff;
+      font: 600 27px/1.4 system-ui, sans-serif; overflow: hidden; }
+    #out { padding: 14px 18px; white-space: pre-line; }
+    #ua { position: absolute; left: 18px; bottom: 14px; width: 330px; font-size: 15px;
+      font-weight: 400; color: #bbb; word-break: break-all; }
+    video { position: absolute; right: 14px; bottom: 14px; width: 210px; height: 210px;
+      border: 3px solid #fff; background: #333; }
+    .y { color: #6f6; } .n { color: #f77; } .w { color: #fd6; }
+  </style>
+</head>
+<body>
+  <div id="out">Testing, wait 8 seconds...</div>
+  <div id="ua"></div>
+  <video id="v" autoplay muted playsinline></video>
+  <canvas id="c" width="320" height="320" hidden></canvas>
+  <script>
+    // Tells us which way live video can reach this display. Lines are numbered so they can be read out.
+    const rows = [];
+    const set = (i, label, state, note) => { rows[i] = { label, state, note }; render(); };
+    function render() {
+      document.getElementById('out').innerHTML = rows.map((r, i) => {
+        const word = { y: 'YES', n: 'NO', w: '...' }[r.state];
+        return `${i + 1}. <span class="${r.state}">${word}</span> ${r.label}${r.note ? ' ' + r.note : ''}`;
+      }).join('\n');
+    }
+    document.getElementById('ua').textContent =
+      (navigator.userAgent.match(/(Chrome|Version|OculusBrowser)\/[\d.]+/g) || [navigator.userAgent]).join(' ');
+
+    // Moving picture: a counter and a sliding bar, also measures how fast the screen draws.
+    const c = document.getElementById('c'), g = c.getContext('2d');
+    let frames = 0, n = 0;
+    (function count() { frames++; requestAnimationFrame(count); })();
+    setInterval(() => {
+      n++;
+      g.fillStyle = '#024'; g.fillRect(0, 0, 320, 320);
+      g.fillStyle = '#0f0'; g.fillRect((n * 4) % 320, 250, 40, 40);
+      g.fillStyle = '#fff'; g.font = '700 110px sans-serif'; g.textAlign = 'center';
+      g.fillText(String(Math.floor(n / 10) % 1000), 160, 180);
+    }, 66);
+    set(0, 'screen draws', 'w');
+    setTimeout(() => set(0, 'screen draws', frames > 20 ? 'y' : 'n', Math.round(frames / 3) + ' fps'), 3000);
+
+    set(1, 'WebSocket', typeof WebSocket === 'function' ? 'y' : 'n');
+    const mse = window.ManagedMediaSource || window.MediaSource;
+    set(2, 'video stream (MSE)', mse && mse.isTypeSupported('video/mp4; codecs="avc1.42E01E"') ? 'y' : 'n');
+    set(3, 'WebCodecs', typeof VideoDecoder === 'function' ? 'y' : 'n');
+    set(4, 'WebRTC', typeof RTCPeerConnection === 'function' ? 'y' : 'n');
+    set(5, 'live video plays', 'w');
+
+    // Loopback call inside the page: canvas -> connection A -> connection B -> the video box.
+    (async () => {
+      const v = document.getElementById('v');
+      try {
+        if (typeof RTCPeerConnection !== 'function') throw new Error('no WebRTC');
+        if (!c.captureStream) throw new Error('no captureStream');
+        const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+        a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate).catch(() => {});
+        b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate).catch(() => {});
+        b.ontrack = e => { v.srcObject = e.streams[0] || new MediaStream([e.track]); v.play().catch(() => {}); };
+        const stream = c.captureStream(15);
+        stream.getTracks().forEach(t => a.addTrack(t, stream));
+        await a.setLocalDescription(await a.createOffer());
+        await b.setRemoteDescription(a.localDescription);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        await new Promise(r => setTimeout(r, 7000));
+        let decoded = 0, codec = '';
+        (await b.getStats()).forEach(s => {
+          if (s.type === 'inbound-rtp' && s.kind === 'video') decoded = s.framesDecoded || 0;
+          if (s.type === 'codec' && /video/.test(s.mimeType)) codec = s.mimeType.split('/')[1];
+        });
+        const playing = v.videoWidth > 0 && v.currentTime > 0;
+        set(5, 'live video plays', decoded > 10 && playing ? 'y' : 'n', `${decoded} frames ${codec}`);
+      } catch (e) {
+        set(5, 'live video plays', 'n', '(' + e.message + ')');
+      }
+    })();
+  </script>
+</body>
+</html>
