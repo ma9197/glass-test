@@ -7,7 +7,7 @@
   <title>Glass test</title>
   <style>
     html, body { margin: 0; width: 600px; height: 600px; background: #000; color: #fff;
-      font: 600 27px/1.4 system-ui, sans-serif; overflow: hidden; }
+      font: 600 25px/1.35 system-ui, sans-serif; overflow: hidden; }
     #out { padding: 14px 18px; white-space: pre-line; }
     #ua { position: absolute; left: 18px; bottom: 14px; width: 330px; font-size: 15px;
       font-weight: 400; color: #bbb; word-break: break-all; }
@@ -54,6 +54,19 @@
     set(3, 'WebCodecs', typeof VideoDecoder === 'function' ? 'y' : 'n');
     set(4, 'WebRTC', typeof RTCPeerConnection === 'function' ? 'y' : 'n');
     set(5, 'live video plays', 'w');
+
+    // Internet speed, repeated, so we know how much video the glasses can pull while the camera streams.
+    set(6, 'internet', 'w');
+    (async function speed() {
+      try {
+        const t = performance.now();
+        const bytes = (await (await fetch('blob.bin?' + Date.now(), { cache: 'no-store' })).arrayBuffer()).byteLength;
+        set(6, 'internet', 'y', (bytes * 8 / (performance.now() - t) / 1000).toFixed(1) + ' Mbps');
+      } catch (e) {
+        set(6, 'internet', 'n');
+      }
+      setTimeout(speed, 4000);
+    })();
 
     // Loopback call inside the page: canvas -> connection A -> connection B -> the video box.
     (async () => {
